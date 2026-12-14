@@ -84,3 +84,36 @@ def test_metrics_use_neutral_decision_language() -> None:
         "No valid IRR",
         "Review cash-flow pattern",
     }
+
+
+@pytest.mark.parametrize("scale", [1e-15, 1, 1e12])
+def test_tangent_root_and_currency_scale(scale):
+    result = analyze_irr([0, -100 * scale, 220 * scale, -121 * scale, 0])
+    assert result.roots == pytest.approx((0.10,))
+
+
+def test_multiple_rates_are_disclosed_without_picking_one():
+    result = analyze_irr([-100, 230, -132])
+    assert result.value is None
+    assert result.roots == pytest.approx((0.1, 0.2))
+    assert "20.000000%" in result.warning
+
+
+@pytest.mark.parametrize(
+    "flows, expected",
+    [
+        ([-1, 2001], (2000.0,)),
+        ([-10, 5], (-0.5,)),
+        ([-1, 2, -1], (0.0,)),
+        ([-1, 2, -1.001], ()),
+        ([-1, 2, -0.75], (-0.5, 0.5)),
+    ],
+)
+def test_rate_domains(flows, expected):
+    assert analyze_irr(flows).roots == pytest.approx(expected)
+
+
+def test_borrowing_is_not_a_hurdle_pass():
+    result = calculate_metrics([100, -110], 0.15, 0.05)
+    assert result.decision_status == "Review cash-flow pattern"
+    assert "financing" in result.irr_warning

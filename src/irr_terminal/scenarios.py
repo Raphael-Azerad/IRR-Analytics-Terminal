@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Iterable
 
+import numpy as np
 import pandas as pd
 
 from .calculations import calculate_metrics, cash_flow_array
@@ -35,6 +36,8 @@ def apply_scenario(cash_flows: Iterable[float], inflow_factor: float) -> list[fl
 def normalize_probabilities(probabilities: Iterable[float]) -> list[float]:
     values = [float(value) for value in probabilities]
     total = sum(values)
+    if not np.isfinite(total) or any(value < 0 for value in values):
+        raise ValueError("Scenario probabilities must be finite and nonnegative.")
     if total <= 0:
         raise ValueError("Scenario probabilities must total more than zero.")
     return [value / total for value in values]
@@ -51,10 +54,13 @@ def scenario_analysis(
         if probabilities is not None
         else [scenario.probability for scenario in DEFAULT_SCENARIOS]
     )
+    if len(probability_values) != len(DEFAULT_SCENARIOS):
+        raise ValueError("Supply one weight for each scenario.")
+    flows = cash_flow_array(cash_flows)
     rows = []
     for scenario, probability in zip(DEFAULT_SCENARIOS, probability_values):
         adjusted_rate = max(discount_rate + scenario.discount_rate_adjustment, 0.0)
-        adjusted_flows = apply_scenario(cash_flows, scenario.inflow_factor)
+        adjusted_flows = apply_scenario(flows, scenario.inflow_factor)
         metrics = calculate_metrics(adjusted_flows, adjusted_rate, hurdle_rate)
         rows.append(
             {

@@ -64,7 +64,7 @@ The app also warns when cash-flow signs change multiple times, because non-conve
 
 ## IRR
 
-Internal Rate of Return is the discount rate that sets project NPV equal to zero. A valid IRR can be compared with a hurdle rate, but it does not measure the dollar value created. The IRR engine uses bracketed root search and a local bisection solver for normal investment patterns such as a negative Year 0 investment followed by positive expected inflows.
+Internal Rate of Return is the discount rate that sets project NPV equal to zero. A valid IRR can be compared with a hurdle rate, but it does not measure the dollar value created. The solver treats rows in order as equally spaced periods, including when labels are dates. This is periodic IRR, not XIRR. It solves the cash-flow polynomial in the discount factor on (0,1] and its reverse in the growth factor on (0,1). Derivative roots isolate turning points, then bisection resolves crossings. Multiple distinct rates suppress the single IRR and appear in the warning. Nearly coincident roots may be indistinguishable in floating point. Long alternating series are expensive, so use short project schedules.
 
 ## NPV
 
@@ -196,3 +196,16 @@ To redeploy or fork it:
 ## License
 
 This project is released under the [MIT License](LICENSE).
+
+The interactive dashboard supports 120 periods plus the initial row per project. A schedule starting with an inflow followed by repayments is flagged as financing and receives no investment hurdle points. The comparison score is a heuristic.
+
+## Offline verification
+
+From the repository root in a fresh Python 3.12 environment, install the tested direct versions and run the suite. Installation requires network access. The dashboard test uses synthetic inputs or bundled examples and checks Streamlit rendering without live quotes.
+
+```bash
+python -m pip install -c constraints-tested.txt -r requirements.txt
+python -m pytest -q
+```
+
+The constraints file pins direct dependencies only. It is not a full environment lock.

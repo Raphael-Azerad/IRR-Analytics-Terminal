@@ -10,7 +10,6 @@ from openpyxl.utils import get_column_letter
 
 from .calculations import FinancialMetrics
 
-
 SHEET_NAMES = [
     "Summary",
     "Cash Flows",
@@ -80,6 +79,11 @@ def build_excel_workbook(
         assumptions.to_excel(writer, sheet_name="Assumptions", index=False)
         for worksheet in writer.book.worksheets:
             worksheet.freeze_panes = "A2"
+            # Imported labels must remain literal in this value-only report.
+            for row in worksheet.iter_rows():
+                for cell in row:
+                    if cell.data_type == "f":
+                        cell.data_type = "s"
             worksheet.sheet_view.showGridLines = False
             thin_border = Border(bottom=Side(style="thin", color="1D3048"))
             for cell in worksheet[1]:
@@ -107,11 +111,8 @@ def build_excel_workbook(
                         word in format_key
                         for word in ["npv", "investment", "cash flow", "inflows", "outlay"]
                     ):
-                        cell.number_format = '$#,##0'
-                    elif any(
-                        word in format_key
-                        for word in ["irr", "mirr", "rate", "probability"]
-                    ):
+                        cell.number_format = "$#,##0"
+                    elif any(word in format_key for word in ["irr", "mirr", "rate", "probability"]):
                         cell.number_format = "0.00%"
                     elif any(word in format_key for word in ["payback", "score", "index"]):
                         cell.number_format = "0.00"

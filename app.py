@@ -7,8 +7,8 @@ import streamlit as st
 from irr_terminal.calculations import calculate_metrics
 from irr_terminal.cashflows import (
     discounted_cash_flow_frame,
-    normalize_cash_flow_frame,
     parse_uploaded_file,
+    validate_project,
 )
 from irr_terminal.comparison import compare_projects
 from irr_terminal.examples import EXAMPLES, example_frame
@@ -113,7 +113,9 @@ with st.sidebar.expander("MIRR assumptions"):
         format="%.2f",
         help="Rate used to compound positive cash flows in MIRR.",
     )
-st.sidebar.caption("Enter rates as percentages. Example: 10.00 means 10%.")
+st.sidebar.caption(
+    "Rates are percentages per period. Rows are equally spaced in file order. Dates are labels only."
+)
 
 discount_rate = st.session_state.discount_rate_percent / 100
 hurdle_rate = st.session_state.hurdle_rate_percent / 100
@@ -127,9 +129,7 @@ cash_flow_analysis = discounted_cash_flow_frame(flows, discount_rate)
 profile = npv_profile(flows)
 scenarios = scenario_analysis(flows, discount_rate, hurdle_rate)
 growth_rates = [-0.10, -0.05, 0.0, 0.05, 0.10]
-discount_rates = [
-    max(discount_rate + change, 0.0) for change in [-0.04, -0.02, 0.0, 0.02, 0.04]
-]
+discount_rates = [max(discount_rate + change, 0.0) for change in [-0.04, -0.02, 0.0, 0.02, 0.04]]
 sensitivity = sensitivity_table(flows, discount_rates, growth_rates)
 comparison = compare_projects(EXAMPLES, discount_rate, hurdle_rate)
 
@@ -222,6 +222,7 @@ with tabs[1]:
                 uploaded = uploaded.loc[uploaded["Project"] == selected_project].reset_index(
                     drop=True
                 )
+            uploaded = validate_project(uploaded)
             st.success("Upload parsed successfully. Review the preview before applying it.")
             st.dataframe(uploaded, use_container_width=True, hide_index=True)
             if st.button("Use uploaded cash flows"):
@@ -233,7 +234,7 @@ with tabs[1]:
     edited = st.data_editor(frame, num_rows="dynamic", use_container_width=True)
     if st.button("Apply manual edits"):
         try:
-            normalized = normalize_cash_flow_frame(edited)
+            normalized = validate_project(edited)
             st.session_state.cash_flow_frame = normalized
             st.session_state.project_name = str(normalized["Project"].iloc[0])
             st.rerun()
@@ -255,7 +256,7 @@ with tabs[2]:
     st.plotly_chart(npv_profile_chart(profile, flows), use_container_width=True)
     st.caption(
         "The NPV profile shows value creation across discount rates. A valid IRR is the point "
-        "where the line crosses zero."
+        "where the line touches or crosses zero. Multiple rates can qualify."
     )
     st.info(
         "NPV is usually the stronger measure of absolute value creation. IRR can favor "

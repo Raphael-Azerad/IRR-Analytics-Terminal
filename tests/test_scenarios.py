@@ -21,3 +21,9 @@ def test_probability_weighted_npv_normalizes_probabilities() -> None:
     assert probability_weighted_npv(frame) == pytest.approx(
         sum(frame["Probability"] * frame["NPV"])
     )
+
+
+@pytest.mark.parametrize("weights", [[0.5, 0.5], [-0.2, 0.6, 0.6], [0.5, float("nan"), 0.5]])
+def test_bad_weights(weights):
+    with pytest.raises(ValueError):
+        scenario_analysis([-100, 110], 0.1, 0.1, weights)

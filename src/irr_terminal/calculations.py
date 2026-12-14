@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass
-from typing import Iterable
 
 import numpy as np
 
@@ -51,7 +51,7 @@ def cash_flow_array(values: Iterable[float]) -> np.ndarray:
 def npv(rate: float, cash_flows: Iterable[float]) -> float:
     """Return net present value using period 0 as the undiscounted initial cash flow."""
     flows = cash_flow_array(cash_flows)
-    if rate <= -1:
+    if not np.isfinite(rate) or rate <= -1:
         raise CashFlowError("Discount rate must be greater than -100%.")
     periods = np.arange(flows.size)
     return float(np.sum(flows / (1 + rate) ** periods))
@@ -63,44 +63,62 @@ def sign_change_count(cash_flows: Iterable[float]) -> int:
     return int(np.sum(signs[1:] != signs[:-1])) if signs.size else 0
 
 
-def _bisect_root(cash_flows: np.ndarray, left: float, right: float) -> float:
-    """Solve for a zero-NPV discount rate inside a bracket."""
-    left_value = npv(left, cash_flows)
-    for _ in range(100):
-        midpoint = (left + right) / 2
-        midpoint_value = npv(midpoint, cash_flows)
-        if abs(midpoint_value) < 1e-10 or abs(right - left) < 1e-10:
-            return float(midpoint)
-        if left_value * midpoint_value <= 0:
-            right = midpoint
-        else:
-            left = midpoint
-            left_value = midpoint_value
-    return float((left + right) / 2)
+def _unit_roots(coefficients: np.ndarray) -> list[float]:
+    """Partition [0,1] at derivative roots to isolate crossings and tangencies."""
+    levels = []
+    while True:
+        c = np.trim_zeros(coefficients, "f")
+        changes = np.count_nonzero(np.diff(np.sign(c[c != 0])))
+        if not changes:
+            break
+        c = c / np.max(np.abs(c))
+        levels.append(c)
+        if changes == 1:
+            break  # At most one positive root, necessarily simple.
+        coefficients = np.polynomial.polynomial.polyder(c)
+
+    roots = []
+    for c in reversed(levels):
+
+        def evaluate(x: float, coeffs: np.ndarray = c) -> float:
+            return float(np.polynomial.polynomial.polyval(x, coeffs))
+
+        points = [0.0, *[x for x in roots if x < 1], 1.0]
+        roots = []
+        left = 0.0
+        low = evaluate(left)
+        for right in points[1:]:
+            high = evaluate(right)
+            scale = np.polynomial.polynomial.polyval(right, np.abs(c))
+            if abs(high) <= 16 * np.finfo(float).eps * scale:
+                roots.append(right)
+                high = 0.0
+            elif low and (low < 0) != (high < 0):
+                a, b = left, right
+                for _ in range(1075):
+                    mid = (a + b) / 2
+                    if mid == a or mid == b:
+                        break
+                    value = evaluate(mid)
+                    if value == 0:
+                        break
+                    if (value < 0) == (low < 0):
+                        a = mid
+                    else:
+                        b = mid
+                roots.append(mid)
+            left, low = right, high
+    return roots
 
 
 def find_irr_roots(cash_flows: Iterable[float]) -> tuple[float, ...]:
-    """Find real IRR roots across a wide practical search grid."""
-    flows = cash_flow_array(cash_flows)
+    """Solve in discount factors and reciprocal factors without a rate grid."""
+    flows = np.trim_zeros(cash_flow_array(cash_flows))
     if not (np.any(flows < 0) and np.any(flows > 0)):
         return ()
-    grid = np.concatenate(
-        [np.linspace(-0.9999, 1.0, 3000), np.geomspace(2.01, 1000.0, 1500) - 1]
-    )
-    values = np.array([npv(rate, flows) for rate in grid])
-    roots: list[float] = []
-    for left, right, left_value, right_value in zip(
-        grid[:-1], grid[1:], values[:-1], values[1:]
-    ):
-        if abs(left_value) < 1e-10:
-            roots.append(float(left))
-        elif left_value * right_value < 0:
-            roots.append(_bisect_root(flows, float(left), float(right)))
-    unique: list[float] = []
-    for root in roots:
-        if not any(abs(root - existing) < 1e-6 for existing in unique):
-            unique.append(root)
-    return tuple(unique)
+    rates = [x - 1 for x in _unit_roots(flows[::-1]) if x < 1 and x - 1 > -1]
+    rates.extend(1 / x - 1 for x in _unit_roots(flows) if x > 0)
+    return tuple(sorted(rate for rate in rates if np.isfinite(rate)))
 
 
 def analyze_irr(cash_flows: Iterable[float]) -> IRRAnalysis:
@@ -113,12 +131,27 @@ def analyze_irr(cash_flows: Iterable[float]) -> IRRAnalysis:
     roots = find_irr_roots(flows)
     if not roots:
         return IRRAnalysis(None, (), changes, "No valid IRR", "No real IRR was found.")
+    if flows[flows != 0][0] > 0 and changes == 1:
+        return IRRAnalysis(
+            roots[0],
+            roots,
+            changes,
+            "Review cash-flow pattern",
+            "Initial inflow followed by repayments. IRR represents a financing cost.",
+        )
     if changes > 1 or len(roots) > 1:
         warning = (
             "Cash-flow signs change multiple times, so multiple IRRs may exist. "
             "Use NPV and MIRR as the primary decision measures."
         )
-        return IRRAnalysis(roots[0], roots, changes, "Review cash-flow pattern", warning)
+        warning += " Detected rates are " + ", ".join(f"{r:.6%}" for r in roots) + "."
+        return IRRAnalysis(
+            roots[0] if len(roots) == 1 else None,
+            roots,
+            changes,
+            "Review cash-flow pattern",
+            warning,
+        )
     return IRRAnalysis(roots[0], roots, changes, "Valid IRR", None)
 
 
@@ -131,13 +164,14 @@ def mirr(
 ) -> float | None:
     """Return modified IRR using explicit finance and reinvestment assumptions."""
     flows = cash_flow_array(cash_flows)
-    if finance_rate <= -1 or reinvestment_rate <= -1:
+    if (
+        not np.isfinite([finance_rate, reinvestment_rate]).all()
+        or min(finance_rate, reinvestment_rate) <= -1
+    ):
         raise CashFlowError("Finance and reinvestment rates must be greater than -100%.")
     periods = flows.size - 1
     negative_pv = sum(
-        flow / (1 + finance_rate) ** period
-        for period, flow in enumerate(flows)
-        if flow < 0
+        flow / (1 + finance_rate) ** period for period, flow in enumerate(flows) if flow < 0
     )
     positive_fv = sum(
         flow * (1 + reinvestment_rate) ** (periods - period)
@@ -149,13 +183,11 @@ def mirr(
     return float((positive_fv / abs(negative_pv)) ** (1 / periods) - 1)
 
 
-def payback_period(
-    cash_flows: Iterable[float], discount_rate: float | None = None
-) -> float | None:
+def payback_period(cash_flows: Iterable[float], discount_rate: float | None = None) -> float | None:
     """Return fractional payback period, or None when cumulative cash flow never recovers."""
     flows = cash_flow_array(cash_flows)
     if discount_rate is not None:
-        if discount_rate <= -1:
+        if not np.isfinite(discount_rate) or discount_rate <= -1:
             raise CashFlowError("Discount rate must be greater than -100%.")
         flows = flows / (1 + discount_rate) ** np.arange(flows.size)
     cumulative = np.cumsum(flows)

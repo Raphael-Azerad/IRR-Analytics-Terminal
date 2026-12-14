@@ -10,7 +10,7 @@ def format_percent(value: float | None) -> str:
 
 
 def format_years(value: float | None) -> str:
-    return "No payback" if value is None else f"{value:.2f} years"
+    return "No payback" if value is None else f"{value:.2f} periods"
 
 
 def format_multiple(value: float | None) -> str:

@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Iterable
+from collections.abc import Iterable, Mapping
 
 import pandas as pd
 
@@ -34,7 +33,10 @@ def compare_projects(
     positive_npvs = frame["NPV"].clip(lower=0)
     max_npv = positive_npvs.max() or 1.0
     frame["NPV Score"] = positive_npvs / max_npv * 30
-    frame["Hurdle Score"] = (frame["IRR"].fillna(-1) >= hurdle_rate).astype(float) * 20
+    frame["Hurdle Score"] = (
+        (frame["IRR"].fillna(-1) >= hurdle_rate)
+        & (frame["Decision Status"] != "Review cash-flow pattern")
+    ).astype(float) * 20
     frame["Value Creation Score"] = (frame["NPV"] > 0).astype(float) * 25
     frame["Efficiency Score"] = frame["Profitability Index"].fillna(0).clip(upper=2) / 2 * 15
     frame["Payback Score"] = (1 / frame["Discounted Payback"].fillna(100).clip(lower=1)) * 10

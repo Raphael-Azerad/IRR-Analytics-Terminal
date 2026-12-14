@@ -27,3 +27,17 @@ def test_csv_parsing() -> None:
 def test_invalid_upload_handling() -> None:
     with pytest.raises(UploadError):
         parse_uploaded_file("model.txt", b"nope")
+
+
+def test_selected_project_requires_two_rows():
+    from irr_terminal.cashflows import validate_project
+
+    with pytest.raises(UploadError):
+        validate_project(pd.DataFrame({"Project": ["X"], "Cash Flow": [10]}))
+
+
+def test_interactive_length_bound():
+    from irr_terminal.cashflows import validate_project
+
+    with pytest.raises(UploadError):
+        validate_project(pd.DataFrame({"Cash Flow": range(122)}))

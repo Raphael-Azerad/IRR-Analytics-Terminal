@@ -5,7 +5,7 @@ from __future__ import annotations
 import pandas as pd
 import plotly.graph_objects as go
 
-from .calculations import irr
+from .calculations import analyze_irr
 
 NAVY = "#08111f"
 PANEL = "#101c2c"
@@ -76,8 +76,9 @@ def npv_profile_chart(profile: pd.DataFrame, cash_flows: list[float]) -> go.Figu
             hovertemplate="Discount Rate: %{x:.1%}<br>NPV: $%{y:,.0f}<extra></extra>",
         )
     )
-    project_irr = irr(cash_flows)
-    if project_irr is not None and 0 <= project_irr <= 0.30:
+    for project_irr in analyze_irr(cash_flows).roots:
+        if not profile["Discount Rate"].min() <= project_irr <= profile["Discount Rate"].max():
+            continue
         fig.add_vline(
             x=project_irr,
             line_dash="dot",

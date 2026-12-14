@@ -16,7 +16,7 @@ def test_excel_export_workbook_structure() -> None:
     flows = [-1000, 400, 500, 600]
     cash_frame = pd.DataFrame({"Period": range(4), "Cash Flow": flows})
     workbook = build_excel_workbook(
-        "Test",
+        "=1+2",
         cash_frame,
         calculate_metrics(flows, 0.10, 0.10),
         npv_profile(flows),
@@ -26,4 +26,6 @@ def test_excel_export_workbook_structure() -> None:
         0.10,
         0.10,
     )
+    cell = load_workbook(BytesIO(workbook))["Summary"]["B2"]
+    assert cell.data_type == "s" and cell.value == "=1+2"
     assert load_workbook(BytesIO(workbook)).sheetnames == SHEET_NAMES
